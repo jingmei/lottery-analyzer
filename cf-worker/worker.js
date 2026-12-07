@@ -11,7 +11,7 @@
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const COUNT = 110;            // 每彩种保留期数（前端分析窗口最大 100 期）
-const KV_TTL = 60 * 60 * 24;  // KV 保留 24h（数据陈旧也好过没有）
+const KV_TTL = 60 * 60 * 24 * 7;  // KV 保留 7 天（本机短暂关机 / 周末离线时，边缘仍有数据可回退）
 const STALE_SEC = 900;        // 超过 15 分钟视为过期，cron 才重建
 
 const NAMES = { ssq: '双色球', dlt: '大乐透', kl8: '快乐8', fc3d: '福彩3D', qlc: '七乐彩', pl3: '排列3' };

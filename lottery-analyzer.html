@@ -165,6 +165,7 @@
             flex-wrap: wrap;
         }
         .rec-row.top { background: #fffdf3; border-color: #f0d9a0; }
+        .rec-row.meihua { background: #f6fbf8; border-color: #cfe8da; }
         .rec-rank {
             width: 26px; height: 26px;
             border-radius: 50%;
@@ -1372,12 +1373,13 @@
                 <div class="card">
                     <div class="card-title"><span class="icon">🎯</span> 历史统计参考组合（按模型拟合度）</div>
                     <p style="font-size:0.82em;color:#7f8c9a;margin:-6px 0 12px;">
-                        以下 5 组号码由统计模型基于历史频次生成，仅用于数据展示与研究对照，
+                        以下 5 组由统计模型基于历史频次生成，仅用于数据展示与研究对照，
                         <b>不代表真实中奖概率更高，也不构成投注建议</b>。
                         （<span id="simp-betdesc">仅供数据对照</span>）
                     </p>
                     <div id="simp-rec"></div>
                     <div id="simp-rec-sum"></div>
+                    <button class="btn-generate" onclick="resimpleRecommendation()" style="margin-top:12px;padding:8px 18px;font-size:0.86em;">🔄 换一组</button>
                     <div class="simp-note">
                         ⚠️ 彩票开奖为<b>独立随机事件</b>，这里的「概率」是统计模型在历史数据上的拟合排序，
                         <b>不代表真实中奖概率更高</b>，不构成任何中奖保证。请理性购彩、量力而行。
@@ -1595,12 +1597,7 @@
                 <div class="recommendation-box">
                     <h3>🎯 下期号码预测（AI 回测校准）</h3>
                     <p style="opacity: 0.9; margin-bottom: 6px;" id="predict-target">基于近30期 + 全量历史双窗口建模，逐期回测后自适应调权</p>
-                    <p class="predict-tip" style="opacity: 0.8;">下列方案按「期望命中个数」降序排列，<b>第一组（金色高亮）为概率最高的首选方案</b>；备选组点击按钮可按概率权重重新采样</p>
-                    <div class="yj-toggle" style="margin:10px 0;font-size:0.85em;">
-                        <label style="cursor:pointer;user-select:none;">
-                            <input type="checkbox" id="yijing-toggle" checked onchange="toggleYijing(this)"> 📜 梅花易数（按当前时间起卦，娱乐参考）
-                        </label>
-                    </div>
+                    <p class="predict-tip" style="opacity: 0.8;">第一组（金色高亮）为<b>本期轮换首选</b>（按期号从高概率候选中轮换，避免期期相同）；其余备选组按期望命中降序，点击按钮可按概率权重重新采样</p>
                     <div class="predict-groups" id="predict-groups"></div>
                     <div class="confidence-score">
                         <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
@@ -4932,7 +4929,7 @@
         // seed 用于把备选组的采样变成确定性的，使「历史补算」结果可复现（刷新页面不变）
         // ==================== 梅花易数维度（2026-11-11 接入 · 仅供娱乐参考）====================
         // 梅花易数起卦 → 八卦/纳甲/卦序/动爻/卦辞数词 映射到 1–35（前区）/1–12（后区）→ 命中计数
-        // × 当月五行旺衰因子 → softmax 合成权重。作为预测区的「推荐 4」，不参与统计融合。
+        // × 当月五行旺衰因子 → softmax 合成权重。作为预测区末尾的独立一组（梅花易数），不参与统计融合。
         const YJ_BAGUA = {
             1: { n: '乾', xt: 1, ht: 6, na: [1, 3, 5, 7, 9, 11] },
             2: { n: '兑', xt: 2, ht: 7, na: [6, 4, 2, 12, 10, 8] },
@@ -4966,9 +4963,10 @@
             return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
         }
         // 梅花易数「年月日时」报数法：年取地支序数（公元年 (year-4)%12+1），月/日/时按数字
-        function yjCast(dateStr) {
-            // 梅花易数按「用户本机当前时间」起卦（年月日时皆取实时），每次打开页面卦象随时间流转
-            const d = new Date();
+        function yjCast(at) {
+            // 梅花易数按「用户本机当前时间」起卦（年月日时皆取实时），每次打开页面卦象随时间流转。
+            // at 传入 Date 时按该时间起卦（用于历史期补算：按该期开奖时间起卦，结果恒定可复现）
+            const d = (at instanceof Date && !isNaN(at)) ? at : new Date();
             const yBranch = (((d.getFullYear() - 4) % 12) + 12) % 12 + 1;   // 2026→午7
             const m = d.getMonth() + 1, day = d.getDate(), h = d.getHours();   // 起卦时辰取当前用户本机小时
             const up = ((yBranch + m + day) % 8) || 8;
@@ -4997,8 +4995,8 @@
             return { front, back, sources };
         }
         // 当月五行旺衰 → 每个号码(1..80)的五行因子（当令1.0 / 我生0.85 / 生我0.70 / 我克0.55 / 克我0.40）
-        function yjW5Map(dateStr) {
-            const d = new Date();   // 按月令取五行旺衰，统一用当前用户本机时间
+        function yjW5Map(at) {
+            const d = (at instanceof Date && !isNaN(at)) ? at : new Date();   // 按月令取五行旺衰；补算历史期时用该期开奖时间
             const m = d.getMonth() + 1, day = d.getDate();
             let branch;
             if (m === 11 && day >= 7) branch = '亥';
@@ -5018,12 +5016,12 @@
             return map;
         }
         // 给定 zone 与日期，返回 {n: weight}（softmax 归一），及 cast/tbl 供展示
-        function yjZoneWeights(zone, dateStr) {
-            const cast = yjCast(dateStr);
+        function yjZoneWeights(zone, at) {
+            const cast = yjCast(at);
             const tbl = yjHitTable(cast);
             const isBack = zone.max <= 12;
             const base = isBack ? tbl.back : tbl.front;
-            const w5 = yjW5Map(dateStr);
+            const w5 = yjW5Map(at);
             const raw = {};
             for (let n = zone.min; n <= zone.max; n++) raw[n] = (base[n] || 0) * (w5[n] || 0.5);
             const tau = 2; const e = {}; let s = 0;
@@ -5235,7 +5233,7 @@
 
 
         // ===== 梅花易数维度（周变易 / 大乐透玄机专家团）=====
-        // 仅供文化娱乐参考，固定为预测区的「推荐 4」，不参与统计融合与回测。
+        // 仅供文化娱乐参考，作为预测区末尾追加的独立一组，不参与统计融合与回测。
         let YIJING_ENABLED = true;        // 总开关（UI 复选框控制）
         const RL_CFG = {
             ssq: { w: [0.470, 0.250, 0.634, -0.150, 0.511, 0.538, 0.409, 0.378, 0.095, 0.289, 0.473], tau: 0.319, spread: 0.577, seed: 307 },
@@ -5418,16 +5416,21 @@
                     if (key && !candidateSet.has(key)) candidateSet.set(key, key.split(',').map(Number));
                 }
                 original.forEach(addCandidate);
+                // 候选生成：加入「跨候选出现次数」降权，让 100 个候选分散到不同号码组合，
+                // 避免全部挤在同一批高概率号上（否则 top-K 彼此太像，轮换也看不出变化）。
+                const useCnt = {};
                 for (let c = 0; c < 100; c++) {
                     const chosen = [];
                     while (chosen.length < size) {
                         let total = 0;
-                        const weights = pool.map(n => chosen.indexOf(n) >= 0 ? 0 : Math.max(1e-7, (prob[n] || (1 / S)) * (0.3 + rand())));
+                        const weights = pool.map(n => chosen.indexOf(n) >= 0 ? 0
+                            : Math.max(1e-7, (prob[n] || (1 / S)) * (0.3 + rand()) / (1 + (useCnt[n] || 0) * 0.18)));
                         total = weights.reduce((a, b) => a + b, 0);
                         let r = rand() * total, ix = 0;
                         for (; ix < weights.length - 1; ix++) { r -= weights[ix]; if (r <= 0) break; }
                         if (weights[ix] > 0) chosen.push(pool[ix]);
                     }
+                    chosen.forEach(n => { useCnt[n] = (useCnt[n] || 0) + 1; });
                     addCandidate(chosen);
                 }
                 const candidates = Array.from(candidateSet.values());
@@ -5455,13 +5458,35 @@
                     return ev;
                 };
                 const selected = [];
-                for (let g = 0; g < count; g++) {
+                // ── 首选组轮换 ──
+                // 旧逻辑：g=0 恒取概率分最高的候选 → 相邻期历史概率分布只滑动一期，首选组几乎不变。
+                // 新逻辑：把候选按分数排序，取 top-K 高概率组合，按「目标期号」确定性轮换选一组。
+                //   · K=5：相邻期号连续，轮换索引依次错开，首选组跨期明显变化；
+                //   · 候选仍全部来自 top-K 高分区，期望命中损失很小，不退化成随机；
+                //   · 索引只依赖 seed（含期号），实时预测与历史补算结果一致可复现。
+                const ROTATE_K = 5;
+                const ranked = candidates.slice().sort((a, b) => localScore(b) - localScore(a));
+                const topPool = [];
+                const seenKey = {};
+                for (const c of ranked) {
+                    const key = c.slice().sort((a, b) => a - b).join(',');
+                    if (!seenKey[key]) { seenKey[key] = 1; topPool.push(c); }
+                    if (topPool.length >= ROTATE_K) break;
+                }
+                const numMatch = String(seed || '').match(/(\d+)$/);
+                const issueNum = numMatch ? parseInt(numMatch[1], 10) : 0;
+                const rotIdx = issueNum % Math.max(1, topPool.length);
+                selected.push(topPool.length
+                    ? topPool[rotIdx].slice().sort((a, b) => a - b)
+                    : (original[0] || []).slice().sort((a, b) => a - b));
+                // 备选组维持原逻辑（重叠惩罚 + 与基准组的轻微区分）
+                for (let g = 1; g < count; g++) {
                     let best = null, bestValue = -Infinity;
                     for (const cand of candidates) {
                         if (selected.some(x => x.join(',') === cand.join(','))) continue;
                         const overlap = selected.reduce((sum, prev) => sum + cand.filter(n => prev.indexOf(n) >= 0).length, 0);
-                        const baseOverlap = g === 0 ? 0 : cand.filter(n => base.indexOf(n) >= 0).length;
-                        const value = localScore(cand) - overlap * (type === 'kl8' ? 0.03 : 0.02) - baseOverlap * (g ? 0.005 : 0);
+                        const baseOverlap = cand.filter(n => base.indexOf(n) >= 0).length;
+                        const value = localScore(cand) - overlap * (type === 'kl8' ? 0.03 : 0.02) - baseOverlap * 0.005;
                         if (value > bestValue) { bestValue = value; best = cand; }
                     }
                     if (!best) best = original[g % original.length];
@@ -6414,6 +6439,14 @@
                     });
                 } catch (e) { }
             }
+            // 撤回梅花易数：旧存档中已写入的梅花组在读取时剔除，历史统计只认统计推荐组
+            Object.keys(o).forEach(function (t) {
+                (o[t] || []).forEach(function (e) {
+                    if (e && Array.isArray(e.groups)) {
+                        e.groups = e.groups.filter(function (g) { return !/梅花/.test(g.tag || ''); });
+                    }
+                });
+            });
             return o;
         }
         function savePredLog(log) {
@@ -6472,8 +6505,8 @@
             }
             return out;
         }
-        // 参与统计的 5 组推荐号码
-        function predTopGroups(type, pred, n) {
+        // 参与统计的推荐号码组：固定为 5 组统计推荐（梅花易数已撤出统计口径）
+        function predTopGroups(type, pred, n, opts) {
             n = n || REVIEW_GROUPS;
             if (!pred || !pred.items || !pred.items.length) return null;
             const arr = [];
@@ -6501,7 +6534,8 @@
             if (!groups || !groups.length) return;
             const log = loadPredLog();
             const arr = log[type] || [];
-            if (arr.some(e => String(e.issue) === issue)) return;
+            const existed = arr.find(e => String(e.issue) === issue);
+            if (existed) return;
             arr.unshift({
                 issue: issue,
                 ts: Date.now(),
@@ -7006,8 +7040,8 @@
                 + '<span style="white-space:nowrap;">实际开奖去重 <b style="color:#2c3e50;">' + act.size + '</b> 个</span>　'
                 + '<span style="white-space:nowrap;">模型首选去重 <b style="color:#b9770e;">' + g0.size + '</b> 个</span>　'
                 + '<span style="white-space:nowrap;">5 组合并去重 <b style="color:#1e8449;">' + gall.size + '</b> 个</span><br>'
-                + '<span style="color:#95a5a6;">模型各期评分变化缓慢，首选组常连续重复，因此去重个数低于实际；'
-                + '这正是本期改为「5 组并投」的原因——覆盖扩大后，至少中一次的概率随之提高。</span>'
+                + '<span style="color:#95a5a6;">首选组已改为本期轮换（按期号从高概率候选中选取），跨期重复明显减少；'
+                + '多组并投进一步扩大覆盖，提高「至少中一次」的概率。</span>'
                 + '</div>';
         }
 
@@ -7024,8 +7058,9 @@
                         ? '<b style="color:#c0392b;">¥' + fmtMoney(h.prize) + '</b>'
                         : '<span style="color:#e67e22;">浮动奖</span>')
                     : '<span style="color:#95a5a6;">—</span>';
+                const isMh = (x.tag || '').indexOf('梅花') >= 0;
                 return '<div class="rvg' + (won ? ' win' : '') + '">'
-                    + '<span class="g">' + (x.tag || ('组' + (gi + 1))) + '</span>'
+                    + '<span class="g"' + (isMh ? ' style="background:#e8f8f0;color:#1e8449;"' : '') + '>' + (x.tag || ('组' + (gi + 1))) + '</span>'
                     + '<span class="n">' + revNumsBalls(h.det, type, isDigit) + '</span>'
                     + '<span class="h">' + revHitText(h.det) + '</span>'
                     + '<span class="lv ' + (won ? 'w' : 'l') + '">' + (h.level || '未中奖') + '</span>'
@@ -7051,7 +7086,7 @@
             if (boxA) {
                 const rows = done.slice(0, REVIEW_LIST_N);
                 let h = '<div class="rv-head">📜 逐期回顾'
-                    + '<span class="rv-sub">最近 ' + rows.length + ' 期（每组 5 个推荐组合合并统计）</span></div>';
+                    + '<span class="rv-sub">最近 ' + rows.length + ' 期（5 组统计推荐合并统计）</span></div>';
                 h += '<div class="rv-list">';
                 rows.forEach(r => {
                     const ts = r.entry
@@ -7181,9 +7216,9 @@
             // ③ 中奖情况：当期（5 组）+ 滚动 100 期（只给总数）
             let winHtml = '';
             if (m) {
-                // 5 组明细
+                // 组明细
                 winHtml += '<div style="font-weight:700;font-size:0.86em;color:#5a6a7a;margin-bottom:5px;">'
-                    + '当期 · 第 ' + last.period + ' 期（5 组合并）</div>';
+                    + '当期 · 第 ' + last.period + ' 期（' + m.groups + ' 组合并）</div>';
                 winHtml += revGroupLine(type, m, isDigit);
                 // 5 组合计
                 winHtml += '<div style="margin-top:7px;padding-top:7px;border-top:1px dashed #cfe6d6;font-size:0.9em;">'
@@ -7231,7 +7266,8 @@
                 + '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:4px;">' + drawnHtml + '</div>'
                 + '</div>';
             h += '<div style="flex:1 1 290px;min-width:240px;border:1px solid #ffd98a;border-radius:12px;padding:14px 16px;background:#fffdf3;">'
-                + '<div style="font-weight:700;margin-bottom:6px;">🎯 上一次预测（' + REVIEW_GROUPS + ' 组推荐）</div>'
+                + '<div style="font-weight:700;margin-bottom:6px;">🎯 上一次预测（'
+                + (entry && entry.groups ? entry.groups.length : REVIEW_GROUPS) + ' 组推荐）</div>'
                 + predHtml
                 + '</div>';
             h += '<div style="flex:1 1 300px;min-width:250px;border:1px solid #bfe3c8;border-radius:12px;padding:14px 16px;background:#f6fdf8;">'
@@ -7285,12 +7321,12 @@
                     + '<span style="white-space:nowrap;">机器随机 <b>' + Math.round(a.randCost / 2).toLocaleString('en-US') + '</b> 注命中 <b>' + a.rBig + '</b> 次。</span>'
                     + '<span style="color:#95a5a6;">奖金金额受奖级和奖池影响较大，本卡只比较中奖期数，不用奖金金额判断策略优劣。</span><br>'
                     + '中奖 <b>' + a.winPeriods + '</b> 期 / 已统计 <b>' + a.periods + '</b> 期'
-                    + ' <span style="white-space:nowrap;">（' + REVIEW_GROUPS + ' 组 × 每期）</span>' + prog + '<br>'
+                    + ' <span style="white-space:nowrap;">（每期 5 组合并）</span>' + prog + '<br>'
                     + '<span style="white-space:nowrap;">对照｜只投第 1 组 1 组：</span>'
                     + '<span style="white-space:nowrap;">投入 <b>¥' + fmtMoney(a.one.cost) + '</b>，</span>'
                     + '<span style="white-space:nowrap;">中奖 <b>¥' + fmtMoney(a.one.prize) + '</b>，</span>'
                     + '<span style="white-space:nowrap;">中奖 <b>' + a.one.win + '</b> 期</span><br>'
-                    + '<span style="color:#95a5a6;">' + REVIEW_GROUPS + ' 组合并把中奖期数由 ' + a.one.win + ' 期提高到 '
+                    + '<span style="color:#95a5a6;">多组合并把中奖期数由 ' + a.one.win + ' 期提高到 '
                     + a.winPeriods + ' 期（覆盖更多号码）；但按规则期望值比例不变，'
                     + '投入也同步放大——扩组换来的是「至少中一次」的概率，不是 ROI。</span>'
                     + '</div>'
@@ -8147,7 +8183,7 @@
                 + g.zones.map(z => z.nums.map(x =>
                     '<b style="color:#c0392b;font-size:1.0em;display:inline-block;min-width:22px;text-align:center;">' + x + '</b>'
                 ).join('<span style="color:#bdc3c7;">·</span>')).join('<span style="color:#c8d0d8;margin:0 4px;">+</span>')
-                + (i === 0 ? '<span class="pg-chip" style="margin-left:6px;">概率最高</span>' : '')
+                + (i === 0 ? '<span class="pg-chip" style="margin-left:6px;">本期首选</span>' : '')
                 + '</div>').join('');
             return '<div style="border:1px solid #f0d9a0; border-radius:10px; padding:12px 14px; background:#fffdf5;">'
                 + '<div style="font-weight:700; font-size:0.95em; margin-bottom:4px;">🥈 历史统计参考组合'
@@ -8561,10 +8597,8 @@
         function renderPredictGroups(pred, type) {
             const container = document.getElementById('predict-groups');
             if (!container) return;
-            // 梅花易数：可用时固定占「推荐 4」的位置（统计组只展示前 3 组，合计 4 组推荐）。
-            // 数位型彩种（3D/排列3）不适用，此时保留全部统计组。
-            const meihuaHtml = (typeof renderMeihuaGroupHtml === 'function') ? (renderMeihuaGroupHtml(type) || '') : '';
-            const statN = meihuaHtml ? Math.min(pred.groupCount, 3) : pred.groupCount;
+            // 只展示 5 组统计推荐（首选 + 备选 1..4），梅花易数已撤出推荐与统计口径
+            const statN = pred.groupCount;
             let html = '';
             for (let g = 0; g < statN; g++) {
                 const mainItem = pred.items[0];
@@ -8575,7 +8609,7 @@
                     exp += gg.exp;
                 });
                 html += '<div class="pred-group' + (g === 0 ? ' best' : '') + '">'
-                    + '<div class="pg-head"><span class="pg-tag">' + (g === 0 ? '★ 首选 · 最高概率' : '备选 ' + g) + '</span>'
+                    + '<div class="pg-head"><span class="pg-tag">' + (g === 0 ? '★ 本期首选 · 轮换' : '备选 ' + g) + '</span>'
                     + '<span class="pg-exp">' + exp.toFixed(2) + ' 期望命中</span></div>'
                     + '<div class="pg-balls' + (g === 0 ? ' tagged' : '') + '">' + buildBallsForGroup(type, pred, g, g === 0) + '</div>';
                 if (g === 0) {
@@ -8590,8 +8624,6 @@
                 html += '</div>';
             }
             container.innerHTML = html;
-            // 第 4 组：梅花易数（按当前用户时间起卦，不参与统计融合；关闭开关时为空）
-            if (meihuaHtml) container.insertAdjacentHTML('beforeend', meihuaHtml);
 
             const target = document.getElementById('predict-target');
             const nextP = nextPeriodOf(currentHistory);
@@ -8920,15 +8952,15 @@
             try { clearPoolCache(); } catch (e) { }
         }
 
-        // ===== 梅花易数开关（号码已并入「推荐 4」，此处只负责重绘）=====
+        // ===== 梅花易数开关（号码已作为独立一组追加在推荐区末尾，此处只负责重绘）=====
         function toggleYijing(el) {
             YIJING_ENABLED = !!el.checked;
             if (typeof generateRecommendation === 'function') generateRecommendation();
         }
 
         // 梅花易数：按彩种取各区独立推荐号码 → 复用现有球样式渲染
-        function yjTopOfZone(zone, count) {
-            const r = yjZoneWeights(zone);
+        function yjTopOfZone(zone, count, at) {
+            const r = yjZoneWeights(zone, at);
             const n = Math.min(count || zone.count, zone.max - zone.min + 1);
             return Object.keys(r.w).map(Number).sort((a, b) => r.w[b] - r.w[a]).slice(0, n).sort((a, b) => a - b);
         }
@@ -8955,6 +8987,37 @@
             }
             return zones.map(z => ballHtml(yjTopOfZone(z, 1)[0], 'red')).join('');
         }
+        // 梅花易数组号码（数据版）：用于「预测回顾 / 中奖统计」存档与补算。
+        // at 缺省 = 当前时间（实时存档）；补算历史期时传该期开奖时间，保证结果恒定可复现。
+        // 返回 zones 数组（与 getZones 顺序对齐，evalPredHit 按下标配对判定）。
+        function meihuaZonesFor(type, at) {
+            if (typeof YIJING_ENABLED === 'undefined' || !YIJING_ENABLED) return null;
+            if (typeof yjCast !== 'function' || typeof yjTopOfZone !== 'function') return null;
+            if (isDigitType(type)) return null;      // 数位型（3D / 排列3）不适用
+            const zs = getZones(type).filter(z => z.min >= 1);
+            if (!zs.length) return null;
+            const byKey = {};
+            zs.forEach(z => { byKey[z.key] = z; });
+            const out = [];
+            if (type === 'ssq' || type === 'dlt') {
+                const m = byKey.main || zs[0], a = byKey.aux || zs[1];
+                out.push({ label: m.label, nums: yjTopOfZone(m, m.count, at) });
+                if (a) out.push({ label: a.label, nums: yjTopOfZone(a, a.count, at) });
+                return out;
+            }
+            if (type === 'qlc') {
+                const m = byKey.main || zs[0], a = byKey.aux || zs[1];
+                const front = yjTopOfZone(m, m.count, at);
+                let blue = a ? yjTopOfZone(a, 1, at)[0] : front[0];
+                if (front.indexOf(blue) >= 0) { for (let n = (a ? a.min : 1); n <= (a ? a.max : 12); n++) { if (front.indexOf(n) < 0) { blue = n; break; } } }
+                out.push({ label: m.label, nums: front });
+                if (a) out.push({ label: a.label, nums: [blue] });
+                return out;
+            }
+            // kl8 及其它区间型：每个号码区各取 top
+            zs.forEach(z => out.push({ label: z.label, nums: yjTopOfZone(z, z.count, at) }));
+            return out;
+        }
         function renderMeihuaGroupHtml(type) {
             if (!YIJING_ENABLED) return '';
             const zones = getZones(type).filter(z => z.min >= 1);
@@ -8973,8 +9036,8 @@
             const d = new Date();
             const hh = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
             return '<div class="pred-group meihua-group">'
-                + '<div class="pg-head"><span class="pg-tag">🌿 推荐 4 · 梅花易数</span>'
-                + '<span class="pg-exp">当前时间起卦 · 娱乐参考</span></div>'
+                + '<div class="pg-head"><span class="pg-tag">🌿 梅花易数 · 娱乐参考</span>'
+                + '<span class="pg-exp">当前时间起卦 · 不参与统计融合</span></div>'
                 + '<div class="pg-balls">' + meihuaBallsHtml(type) + '</div>'
                 + '<div class="pg-sub">起卦时间 ' + d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hh
                 + '　·　本卦 ' + cast.ben + '（' + YJ_BAGUA[cast.up].n + '上' + YJ_BAGUA[cast.down].n + '下）→ 变卦 ' + cast.bian
@@ -9007,16 +9070,19 @@
             });
         }
 
-        // 「重新生成」只重算备选组的加权采样，保留已完成的回测结论
-        // 「重新生成」保留已完成的回测结论，仅对备选组做概率加权重采样；
-        // 首选组恒定为期望命中最高的一组（即概率最高的 Top 组合）
+        // 「换一组 / 重新生成」保留已完成的回测结论与本期轮换首选，仅对备选组做概率加权重采样
         function regenerateRecommendation() {
             const pred = PREDICT_CACHE[currentType];
             if (!pred) { generateRecommendation(); return; }
-            pred.items.forEach(it => {
-                it.pr = predictZone(currentHistory, it.zone, it.bt, pred.groupCount);
-            });
-            renderPredictGroups(pred, currentType);
+            try {
+                const keepFirst = pred.items.map(it => (it.pr && it.pr.groups) ? it.pr.groups[0] : null);
+                pred.items.forEach((it, idx) => {
+                    it.pr = predictZone(currentHistory, it.zone, it.bt, pred.groupCount);
+                    if (keepFirst[idx] && it.pr && it.pr.groups) it.pr.groups[0] = keepFirst[idx];
+                });
+                renderPredictGroups(pred, currentType);
+                if (typeof renderSimpRec === 'function') renderSimpRec();
+            } catch (e) { console.warn('换一组失败', e); }
         }
 
 
@@ -9192,12 +9258,38 @@
             return h;
         }
 
+        // 简单版最后一组：梅花易数（按当前用户时间起卦，不参与概率排序与回测）
+        function simpMeihuaRow(type) {
+            if (!YIJING_ENABLED) return '';
+            if (typeof meihuaBallsHtml !== 'function' || typeof yjCast !== 'function') return '';
+            if (isDigitType(type)) return '';      // 数位型（3D / 排列3）不适用
+            let balls = '';
+            try { balls = meihuaBallsHtml(type); } catch (e) { return ''; }
+            if (!balls) return '';
+            const cast = yjCast();
+            const d = new Date();
+            const hh = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+            return '<div class="rec-row meihua">'
+                + '<div class="rec-rank" style="background:#1e8e63;">易</div>'
+                + '<div class="rec-nums">' + balls + '</div>'
+                + '<div class="rec-meta">🌿 梅花易数 · 娱乐参考</div>'
+                + '<div style="flex:1 0 100%;font-size:0.76em;color:#8a97a3;line-height:1.75;">'
+                + '起卦 ' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hh
+                + '　·　本卦 ' + cast.ben + ' → 变卦 ' + cast.bian
+                + '　·　动爻第 ' + cast.mov + ' 爻'
+                + '<span style="color:#c0392b;">　·　玄学娱乐参考，不构成购彩建议</span>'
+                + '</div></div>';
+        }
+
         function renderSimpRec() {
             const box = document.getElementById('simp-rec');
             if (!box) return;
+            // 简单版：固定 5 组统计推荐（梅花易数已撤出推荐与统计口径）
             const desc = document.getElementById('simp-betdesc');
-            if (desc) desc.textContent = '仅供数据对照';
             const pred = PREDICT_CACHE[currentType];
+            if (desc) {
+                desc.textContent = pred ? '共 ' + Math.min(5, pred.groupCount || 1) + ' 组统计推荐' : '仅供数据对照';
+            }
             if (!pred) {
                 box.innerHTML = '<span style="color:#95a5a6;font-size:0.86em;">模型计算中，请稍候…</span>';
                 return;
@@ -9207,30 +9299,42 @@
             for (let g = 0; g < n; g++) {
                 const zones = reviewGroupZones(currentType, pred, g);
                 if (!zones || !zones.length) continue;
-                gs.push({ zones: zones, exp: simpGroupExp(pred, g) });
+                gs.push({ zones: zones, exp: simpGroupExp(pred, g), g: g });
             }
             if (!gs.length) { box.innerHTML = '<span style="color:#95a5a6;">暂无推荐</span>'; return; }
-            gs.sort((a, b) => b.exp - a.exp);          // 按概率（期望命中）从高到低
-            const top = gs[0].exp || 1;
+            // 第 1 组（轮换首选）固定在首位；其余备选按期望命中从高到低排
+            const lead = gs.shift();
+            const rest = gs.sort((a, b) => b.exp - a.exp);
+            const ordered = [lead].concat(rest);
+            gs.length = 0; Array.prototype.push.apply(gs, ordered);
+            // 基准取全部统计组里 exp 最大值，保证「概率指数 100」始终对应真正最高的一组
+            const top = Math.max.apply(null, gs.map(x => x.exp)) || 1;
             let h = '';
             gs.forEach((g, i) => {
                 const pct = Math.max(4, Math.round(g.exp / top * 100));
                 h += '<div class="rec-row' + (i === 0 ? ' top' : '') + '">'
                     + '<div class="rec-rank">' + (i + 1) + '</div>'
                     + '<div class="rec-nums">' + simpBallsHtml(currentType, g.zones) + '</div>'
-                    + '<div class="rec-meta">' + (i === 0 ? '⭐ 概率最高' : '概率指数 ' + pct)
+                    + '<div class="rec-meta">' + (i === 0 ? '⭐ 本期首选·轮换' : '概率指数 ' + pct)
                     + '　期望命中 ' + g.exp.toFixed(2) + '</div>'
                     + '</div>';
             });
             box.innerHTML = h;
             const sum = document.getElementById('simp-rec-sum');
             if (sum) {
+                const total = gs.length;
                 sum.innerHTML = '<div style="font-size:0.85em;color:#5a6a7a;line-height:1.9;">'
-                    + '每组 <b>2 元</b>，5 组全买共 <b>¥10</b>；单买第 1 组只需 <b>¥2</b>。<br>'
-                    + '<span style="color:#95a5a6;">概率指数以第 1 组（第 1 组）为 <b>100</b>；本页已对整套组合做覆盖优化，快乐8按选十命中档位单独评估。'
+                    + '每组 <b>2 元</b>，' + total + ' 组全买共 <b>¥' + (total * 2) + '</b>；单买第 1 组只需 <b>¥2</b>。<br>'
+                    + '<span style="color:#95a5a6;">第 1 组为<b>本期轮换首选</b>（按期号从高概率候选中轮换，避免期期相同），概率指数以期望命中最高组为 <b>100</b>；本页已对统计组合做覆盖优化，快乐8按选十命中档位单独评估。'
+                    + '对当前结果不满意可点「换一组」重新采样备选组（首选组保持不变）；'
                     + '多买几组能扩大号码覆盖、提高「至少中一次」的概率，'
                     + '但<b>每元的期望回报完全相同</b>——多花的钱换来的是中奖机会，不是更高的期望值比例。</span></div>';
             }
+        }
+
+        // 简单版「换一组」：与专业版同一口径，仅重采样备选组
+        function resimpleRecommendation() {
+            regenerateRecommendation();
         }
 
         function renderSimpLatest() {
@@ -9472,7 +9576,7 @@
             const inputs = document.querySelectorAll('#tk-nums input[data-zi]');
             zones.forEach((z, i) => { if (inputs[i]) inputs[i].value = z.nums.join(' '); });
             fillLatestIssue();
-            tkMsg('✅ 已填入该彩种的<b>第 1 组（概率最高）</b>号码与最新期号，核对后点保存。', '#27ae60');
+            tkMsg('✅ 已填入该彩种的<b>第 1 组（本期首选）</b>号码与最新期号，核对后点保存。', '#27ae60');
         }
 
         function saveTicket() {
@@ -10237,6 +10341,12 @@
             }
         }
 
+        // API 根地址：同源（主站 / 本地服务）用相对路径；
+        // 纯静态托管（WorkBuddy 备份域名等）没有 /api，改读主站公开 API（CORS 全开）。
+        const API_ORIGIN = (location.protocol === 'file:' || /\.workbuddy\.host$/i.test(location.hostname))
+            ? 'https://maicaipiao.top' : '';
+        function apiUrl(path) { return API_ORIGIN + path; }
+
         // 带超时的 JSON 请求：弱网 / 跨洋链路下避免 fetch 无限挂起
         function fetchJSON(url, timeoutMs) {
             const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
@@ -10255,7 +10365,7 @@
             try {
                 // 弱网/跨洋链路下 /api/data 即使 gzip 后也需十几到几十秒才能传完，
                 // 超时放宽到 45s，避免慢链路还没传完就被判失败、回退到内嵌旧快照
-                const json = await fetchJSON('/api/data?t=' + Date.now(), 45000);
+                const json = await fetchJSON(apiUrl('/api/data?t=' + Date.now()), 45000);
                 if (!json.ok) throw new Error('服务返回异常');
                 const hasData = !!(json.data && Object.keys(json.data).length);
 
@@ -10288,7 +10398,7 @@
         // 轮询服务端，发现数据已更新则重新拉取
         async function pollStatus() {
             try {
-                const s = await fetchJSON('/api/status?t=' + Date.now(), 20000);
+                const s = await fetchJSON(apiUrl('/api/status?t=' + Date.now()), 20000);
                 if (!s.ok) return;
                 LIVE.nextAt = s.nextAt || null;
                 LIVE.intervalMs = s.intervalMs || LIVE.intervalMs;

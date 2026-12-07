@@ -9,7 +9,7 @@
  *   父子同生命周期，不会被清理。
  *
  * 职责：
- *   1. 启动时若 8080 已有服务在响应（例如手动双击 bat 起的），只监督不抢端口
+ *   1. 启动时若目标端口已有服务在响应（例如手动双击 bat 起的），只监督不抢端口
  *   2. 每 30 秒真正请求 /api/status；无响应就结束子进程并重新拉起
  *      —— 能识别「进程还在但端口不响应」的僵尸状态
  *   3. 子进程自己退出（崩溃 / EADDRINUSE）时 3 秒后自动重启
@@ -23,7 +23,23 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const BASE = __dirname;
-const PORT = Number(process.env.PORT || 8080);
+
+// 读取同目录 .env（与 server.js 一致）：计划任务不配置环境变量时也能拿到端口等设置
+(function loadEnv() {
+  let txt = null;
+  try { txt = fs.readFileSync(path.join(BASE, '.env'), 'utf8'); } catch (e) { return; }
+  txt.split(/\r?\n/).forEach(line => {
+    const s = line.trim();
+    if (!s || s[0] === '#') return;
+    const i = s.indexOf('=');
+    if (i < 0) return;
+    const k = s.slice(0, i).trim();
+    const v = s.slice(i + 1).trim().replace(/^["']|["']$/g, '');
+    if (k && process.env[k] === undefined) process.env[k] = v;
+  });
+})();
+
+const PORT = Number(process.env.PORT || 8090);
 const LOG = path.join(BASE, 'logs', 'watchdog.log');
 const OUT = path.join(BASE, 'logs', 'server.out.log');
 const CHECK_MS = 30000;
@@ -40,7 +56,7 @@ function log(msg) {
 
 function probe() {
   return new Promise(resolve => {
-    const req = http.get({ host: '127.0.0.1', port: PORT, path: '/api/status', timeout: 5000 }, res => {
+    const req = http.get({ host: '127.0.0.1', port: PORT, path: '/api/status', timeout: 15000 }, res => {
       res.resume();
       resolve(res.statusCode === 200);
     });

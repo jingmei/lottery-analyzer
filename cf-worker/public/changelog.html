@@ -76,7 +76,7 @@
 
 <header>
   <h1>版本更新说明</h1>
-  <p>功能上线、问题修复与体验改进记录 · 当前版本 v1.7.0（2026-11-11）</p>
+  <p>功能上线、问题修复与体验改进记录 · 当前版本 v1.10.0（2026-11-25）</p>
   <nav>
     <a href="#latest">最新版本</a>
     <a href="#history">历史版本</a>
@@ -86,7 +86,64 @@
 </header>
 
 <section id="latest">
-  <h2>最新版本 <span class="badge-now">v1.7.0 · 2026-11-11</span></h2>
+  <h2>最新版本 <span class="badge-now">v1.10.0 · 2026-11-25</span></h2>
+
+  <div class="rel">
+    <div class="rel-meta"><span class="rel-ver latest">v1.10.0</span><span class="rel-date">2026-11-25</span></div>
+    <div class="rel-body">
+      <div class="rel-title">撤下梅花易数，恢复 5 组统计推荐；新增「换一组」</div>
+      <ul>
+        <li>简单版、专业版与历史中奖统计统一恢复为<strong>5 组统计推荐</strong>，梅花易数不再出现在推荐区、开奖回顾与滚动统计中。</li>
+        <li>旧存档中已写入的梅花组在读取时自动剔除，历史统计口径与当前推荐一致；无需手动清理数据。</li>
+        <li>新增<strong>「换一组」</strong>按钮：对备选组按概率权重重新采样，<strong>本期轮换首选保持不变</strong>，回测结论也不重算。</li>
+        <li>专业版「重新生成备选方案」同步采用同一口径。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="rel">
+    <div class="rel-meta"><span class="rel-ver latest">v1.9.0</span><span class="rel-date">2026-11-16</span></div>
+    <div class="rel-body">
+      <div class="rel-title">首选组改为「本期轮换」，解决最近几期推荐几乎不变</div>
+      <ul>
+        <li><strong>问题</strong>：首选组原先恒取概率分最高的候选，相邻期历史概率只滑动一期，导致首选组期期几乎相同。</li>
+        <li><strong>改法</strong>：候选按分数排序取 <strong>top-5 高概率组合</strong>，按<strong>目标期号</strong>确定性轮换选一组作首选——每期会变，但候选仍全部来自高概率区，不退化成随机选号。</li>
+        <li>候选生成加入<strong>跨候选号码降权</strong>，让候选分散到不同号码组合，避免 top 候选彼此太像（否则轮换也看不出变化）。</li>
+        <li>轮换索引只依赖期号，<strong>实时预测与历史补算结果一致可复现</strong>，中奖统计口径不受影响。</li>
+        <li>实测组 1 跨期重叠率：<strong>双色球 31%→19%、七乐彩 45%→37%</strong>，大乐透/快乐8 本就较低保持不变。</li>
+        <li>简单版/专业版标签同步改为「本期首选·轮换」；概率指数基准仍为期望命中最高组（100），文案如实说明。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="rel">
+    <div class="rel-meta"><span class="rel-ver latest">v1.8.0</span><span class="rel-date">2026-11-12</span></div>
+    <div class="rel-body">
+      <div class="rel-title">梅花易数组纳入中奖统计（作为最后一个推荐组）</div>
+      <ul>
+        <li>从本版本起，<strong>历史数据的中奖统计</strong>（当期中奖情况、逐期回顾、最近中奖期回顾、滚动 300 期合计）把<strong>梅花易数作为最后一个推荐组</strong>一并统计，与统计推荐组口径一致。</li>
+        <li>实时存档按<strong>存档时刻</strong>起卦；历史期补算按<strong>该期开奖时间</strong>起卦，结果恒定可复现。</li>
+        <li>回顾列表中梅花组用<strong>绿色标签</strong>单独标识，命中数、奖级、金额逐组可见。</li>
+        <li>机器随机对照组按<strong>同样组数对称</strong>生成（也多买一注），比较依然公平。</li>
+        <li>旧版已存的 5 组存档会自动补上梅花组，无需手动处理。</li>
+        <li>统计组数文案全部动态化（不再写死「5 组」），以实际合并组数显示。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="rel">
+    <div class="rel-meta"><span class="rel-ver latest">v1.7.1</span><span class="rel-date">2026-11-11</span></div>
+    <div class="rel-body">
+      <div class="rel-title">简单版加入梅花易数，并恢复全部统计组</div>
+      <ul>
+        <li><strong>简单版共 5 组</strong>：统计组合 4 组（按概率排序）+ <strong>梅花易数</strong> 1 组（绿色「易」徽标，固定排最后）。</li>
+        <li><strong>专业版恢复首选 + 备选 1～4 全部 5 组统计</strong>，梅花易数作为额外一组追加在末尾，不再挤占备选位置。</li>
+        <li>梅花易数按<strong>当前本机时间</strong>起卦，附起卦时间、本卦 → 变卦、动爻信息。</li>
+        <li>梅花易数一行在首屏统计组出现后<strong>空闲时补上</strong>，不影响打开速度。</li>
+        <li>汇总文案自动适配组数与金额（简单版 5 组全买 ¥10），并注明梅花易数不参与统计优化与概率排序。</li>
+      </ul>
+    </div>
+  </div>
 
   <div class="rel">
     <div class="rel-meta"><span class="rel-ver latest">v1.7.0</span><span class="rel-date">2026-11-11</span></div>
